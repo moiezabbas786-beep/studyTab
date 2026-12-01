@@ -183,21 +183,13 @@ with tab3:
     for msg in st.session_state.messages:
         with st.chat_message(msg["role"]):
             st.markdown(msg["content"])
-
-    if prompt := st.chat_input("Ask anything or ask for a practice exam question..."):
+     if prompt := st.chat_input("Ask anything or ask for a practice exam question..."):
         st.session_state.messages.append({"role": "user", "content": prompt})
-        with st.chat_message("user"):
-            st.markdown(prompt)
-        with st.chat_message("assistant"):
-            with st.spinner("Thinking..."):
-        with st.chat_message("assistant"):
-            with st.spinner("Thinking..."):
-                try:
-                    tutor_prompt = f"You are a friendly, sharp UK {tutor_board} {subject} tutor helping a secondary school student revise. Keep explanations clear, concise, and focused on UK exam mark schemes. Student says: {prompt}"
-                    reply = ask_ai(tutor_prompt)
-                    st.markdown(reply)
-                    st.session_state.messages.append({"role": "assistant", "content": reply})
-                except Exception as e:
-                    st.error(f"API Error: {e}")
-
-pass
+        st.chat_message("user").markdown(prompt)
+        tutor_prompt = f"You are a friendly, sharp UK {tutor_board} {subject} tutor helping a secondary school student revise. Keep explanations clear, concise, and focused on UK exam mark schemes. Student says: {prompt}"
+        try:
+            reply = ask_ai(tutor_prompt)
+            st.chat_message("assistant").markdown(reply)
+            st.session_state.messages.append({"role": "assistant", "content": reply})
+        except Exception as e:
+            st.error(f"API Error: {e}")
