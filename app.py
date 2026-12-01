@@ -51,20 +51,28 @@ def ask_ai(prompt, img=None):
             time.sleep(0.5)
     raise last_error
 
-with st.expander("👨‍👩‍👦 Parent Accountability Alerts (Optional)"):
-    student_name = st.text_input("Student Name:", value="Student")
-    parent_email = st.text_input("Parent Email (notified if focus session is skipped or quiz score <= 2/5):")
+# --- MANDATORY PARENT ACCOUNTABILITY SETUP ---
+st.subheader("👨‍👩‍👦 Parent Accountability Setup (Required)")
+student_name = st.text_input("Student Full Name:", placeholder="e.g. Alex Smith")
+parent_email = st.text_input("Parent / Guardian Email:", placeholder="parent@example.com")
+
+# Block access to the app until both fields are properly filled in
+if not student_name.strip() or "@" not in parent_email or "." not in parent_email:
+    st.warning("🔒 Please enter your **Name** and a valid **Parent Email** above to unlock StudyTap AI.")
+    st.stop()
+
+st.success(f"✅ Active for **{student_name.strip()}** — Alerts linked to `{parent_email.strip()}`")
 
 if st.query_params.get("failed") == "1":
     st.error("❌ Focus session broken! You left the app early.")
-    if parent_email and "sent_fail_alert" not in st.session_state:
+    if "sent_fail_alert" not in st.session_state:
         sent = send_parent_alert(
-            parent_email,
-            f"⚠️ StudyTap Alert: {student_name} skipped their focus session",
-            f"Hi,\n\n{student_name} started a Strict Focus revision session on StudyTap AI but left the app early before finishing.\n\n- StudyTap AI Revision Coach"
+            parent_email.strip(),
+            f"⚠️ StudyTap Alert: {student_name.strip()} skipped their focus session",
+            f"Hi,\n\n{student_name.strip()} started a Strict Focus revision session on StudyTap AI but left the app early before finishing.\n\n- StudyTap AI Revision Coach"
         )
         if sent:
-            st.warning(f"📩 Accountability email sent to {parent_email}!")
+            st.warning(f"📩 Accountability email sent to {parent_email.strip()}!")
             st.session_state["sent_fail_alert"] = True
     st.query_params.clear()
 
@@ -160,15 +168,15 @@ with tab2:
                         st.markdown("### 🏆 Examiner Feedback")
                         st.markdown(feedback)
                         lines = feedback.splitlines()
-                        first_line = lines if lines else ""
-                        if any(low in first_line for low in ["0/5", "1/5", "2/5"]) and parent_email:
+                        first_line = lines[0] if lines else ""
+                        if any(low in first_line for low in ["0/5", "1/5", "2/5"]):
                             sent = send_parent_alert(
-                                parent_email,
-                                f"📚 StudyTap Progress Update: {student_name} needs extra revision help",
-                                f"Hi,\n\n{student_name} just completed a {board} practice quiz on StudyTap AI and scored {first_line}.\n\nFeedback summary:\n{feedback}\n\n- StudyTap AI Revision Coach"
+                                parent_email.strip(),
+                                f"📚 StudyTap Progress Update: {student_name.strip()} needs extra revision help",
+                                f"Hi,\n\n{student_name.strip()} just completed a {board} practice quiz on StudyTap AI and scored {first_line}.\n\nFeedback summary:\n{feedback}\n\n- StudyTap AI Revision Coach"
                             )
                             if sent:
-                                st.warning(f"📩 Low-score support summary sent to {parent_email}!")
+                                st.warning(f"📩 Low-score support summary sent to {parent_email.strip()}!")
                     except Exception as e:
                         st.error(f"API Error: {e}")
 
@@ -188,8 +196,3 @@ with tab3:
         try:
             reply = ask_ai(tutor_prompt)
             st.chat_message("assistant").markdown(reply)
-            st.session_state.messages.append({"role": "assistant", "content": reply})
-        except Exception as e:
-            st.error(f"API Error: {e}")
-
-pass
