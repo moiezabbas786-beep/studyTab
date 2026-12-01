@@ -183,7 +183,7 @@ with tab3:
     for msg in st.session_state.messages:
         with st.chat_message(msg["role"]):
             st.markdown(msg["content"])
-     if prompt := st.chat_input("Ask anything or ask for a practice exam question..."):
+    if prompt := st.chat_input("Ask anything or ask for a practice exam question..."):
         st.session_state.messages.append({"role": "user", "content": prompt})
         st.chat_message("user").markdown(prompt)
         tutor_prompt = f"You are a friendly, sharp UK {tutor_board} {subject} tutor helping a secondary school student revise. Keep explanations clear, concise, and focused on UK exam mark schemes. Student says: {prompt}"
