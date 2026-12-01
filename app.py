@@ -40,8 +40,6 @@ def ask_ai(prompt, img=None):
         raise RuntimeError("Missing GEMINI_API_KEY in Streamlit Secrets.")
     client = genai.Client(api_key=api_key)
     contents = [img, prompt] if img is not None else prompt
-    
-    # Tries lighter, faster models with way less traffic first!
     models = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.6-flash", "gemini-3.8-flash"]
     last_error = None
     for model_name in models:
@@ -53,10 +51,9 @@ def ask_ai(prompt, img=None):
             time.sleep(0.5)
     raise last_error
 
-# --- PARENT ACCOUNTABILITY SETTINGS ---
 with st.expander("👨‍👩‍👦 Parent Accountability Alerts (Optional)"):
     student_name = st.text_input("Student Name:", value="Student")
-    parent_email = st.text_input("Parent Email (notified if focus session is skipped or quiz score ≤ 2/5):")
+    parent_email = st.text_input("Parent Email (notified if focus session is skipped or quiz score <= 2/5):")
 
 if st.query_params.get("failed") == "1":
     st.error("❌ Focus session broken! You left the app early.")
@@ -73,14 +70,11 @@ if st.query_params.get("failed") == "1":
 
 tab1, tab2, tab3 = st.tabs(["⏱️ Focus Timer", "📸 Snap-to-Quiz", "🤖 AI Exam Tutor"])
 
-# --- TAB 1: STRICT FOCUS TIMER ---
 with tab1:
     st.subheader("Phone-Free Strict Focus Mode")
     st.write("Start your timer and keep this screen open. **If you switch apps early, your session resets and notifies your parent!**")
-    
     options = (1, 25, 45)
     mins = st.radio("Choose session length:", options, horizontal=True, format_func=lambda x: f"{x} mins")
-
     timer_html = f"""
     <div id="box" style="font-family: sans-serif; text-align: center; padding: 24px; border-radius: 16px; background: #161b22; color: white; border: 2px solid #30363d;">
         <div id="status" style="font-size: 16px; color: #8b949e; margin-bottom: 8px;">Ready to lock in</div>
@@ -89,7 +83,6 @@ with tab1:
             Lock In & Start ▶️
         </button>
     </div>
-
     <script>
         let totalSeconds = {mins} * 60;
         let remaining = totalSeconds;
@@ -138,7 +131,6 @@ with tab1:
     """
     components.html(timer_html, height=260)
 
-# --- TAB 2: AI PHOTO-TO-QUIZ + AI MARKING + LOW SCORE ALERT ---
 with tab2:
     st.subheader("Turn Your Notes Into an Exam Quiz")
     board = st.selectbox("Select your UK Exam Board:", ["AQA", "Edexcel", "OCR", "WJEC"], key="quiz_board")
@@ -158,28 +150,17 @@ with tab2:
     if "quiz_questions" in st.session_state:
         st.markdown("### 📝 Your Exam Questions")
         st.markdown(st.session_state["quiz_questions"])
-        
         user_answers = st.text_area("Type your answers below (e.g., 1. ... 2. ...) and let the AI Examiner grade you:")
         if st.button("Mark My Answers ✅"):
             if user_answers.strip():
                 with st.spinner("AI Examiner is grading your work..."):
                     try:
-                        grade_prompt = f"""
-                        You are a UK {board} examiner. Here were the 5 questions:
-                        {st.session_state['quiz_questions']}
-                        
-                        Here are the student's answers:
-                        {user_answers}
-                        
-                        Start your response on the VERY FIRST LINE with: SCORE: X/5
-                        Then grade each answer (Correct / Partially Correct / Incorrect) and show the official {board} mark-scheme answer.
-                        """
+                        grade_prompt = f"You are a UK {board} examiner. Here were the 5 questions:\n{st.session_state['quiz_questions']}\n\nHere are the student's answers:\n{user_answers}\n\nStart your response on the VERY FIRST LINE with: SCORE: X/5\nThen grade each answer (Correct / Partially Correct / Incorrect) and show the official {board} mark-scheme answer."
                         feedback = ask_ai(grade_prompt)
                         st.markdown("### 🏆 Examiner Feedback")
                         st.markdown(feedback)
-
                         lines = feedback.splitlines()
-                        first_line = lines[0] if lines else ""
+                        first_line = lines if lines else ""
                         if any(low in first_line for low in ["0/5", "1/5", "2/5"]) and parent_email:
                             sent = send_parent_alert(
                                 parent_email,
@@ -191,7 +172,6 @@ with tab2:
                     except Exception as e:
                         st.error(f"API Error: {e}")
 
-# --- TAB 3: AI EXAM TUTOR CHAT ---
 with tab3:
     st.subheader("🤖 Ask Your AI GCSE/A-Level Tutor")
     tutor_board = st.selectbox("Exam Board:", ["AQA", "Edexcel", "OCR", "WJEC"], key="tutor_board")
@@ -208,5 +188,10 @@ with tab3:
         st.session_state.messages.append({"role": "user", "content": prompt})
         with st.chat_message("user"):
             st.markdown(prompt)
-
         with st.chat_message("assistant"):
+            with st.spinner("Thinking..."):
+                try:
+                    tutor_prompt = f"You are a friendly, sharp UK {tutor_board} {subject} tutor helping a secondary school student revise. Keep explanations clear, concise, and focused on UK exam mark schemes. Student says: {prompt}"
+                    reply = ask_ai(tutor_prompt)
+                    st.markdown(reply)
+                    st.session_state.messages.append({"role": "assistant", "content": reply})
