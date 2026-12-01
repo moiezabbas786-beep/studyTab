@@ -173,23 +173,23 @@ with tab2:
                         st.error(f"API Error: {e}")
 
 with tab3:
-    st.subheader("🤖 Ask Your AI GCSE/A-Level Tutor")
-    tutor_board = st.selectbox("Exam Board:", ["AQA", "Edexcel", "OCR", "WJEC"], key="tutor_board")
-    subject = st.text_input("Subject (e.g. GCSE Biology, Computer Science, History):", value="GCSE Computer Science")
-
+    st.subheader("🤖 Ask StudyTap AI Anything")
     if "messages" not in st.session_state:
         st.session_state.messages = []
 
     for msg in st.session_state.messages:
         with st.chat_message(msg["role"]):
             st.markdown(msg["content"])
-    if prompt := st.chat_input("Ask anything or ask for a practice exam question..."):
+
+    if prompt := st.chat_input("Ask any question on any subject..."):
         st.session_state.messages.append({"role": "user", "content": prompt})
         st.chat_message("user").markdown(prompt)
-        tutor_prompt = f"You are a friendly, sharp UK {tutor_board} {subject} tutor helping a secondary school student revise. Keep explanations clear, concise, and focused on UK exam mark schemes. Student says: {prompt}"
+        tutor_prompt = f"You are a helpful, clear AI study assistant for students. Answer any question on any subject clearly and concisely. Student asks: {prompt}"
         try:
             reply = ask_ai(tutor_prompt)
             st.chat_message("assistant").markdown(reply)
             st.session_state.messages.append({"role": "assistant", "content": reply})
         except Exception as e:
             st.error(f"API Error: {e}")
+
+pass
