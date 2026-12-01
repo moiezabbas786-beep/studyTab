@@ -195,3 +195,5 @@ with tab3:
                     reply = ask_ai(tutor_prompt)
                     st.markdown(reply)
                     st.session_state.messages.append({"role": "assistant", "content": reply})
+                                 except Exception as e:
+                 st.error(f"API Error: {e}")
