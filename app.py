@@ -190,10 +190,14 @@ with tab3:
             st.markdown(prompt)
         with st.chat_message("assistant"):
             with st.spinner("Thinking..."):
+        with st.chat_message("assistant"):
+            with st.spinner("Thinking..."):
                 try:
                     tutor_prompt = f"You are a friendly, sharp UK {tutor_board} {subject} tutor helping a secondary school student revise. Keep explanations clear, concise, and focused on UK exam mark schemes. Student says: {prompt}"
                     reply = ask_ai(tutor_prompt)
                     st.markdown(reply)
                     st.session_state.messages.append({"role": "assistant", "content": reply})
-                                 except Exception as e:
-                 st.error(f"API Error: {e}")
+                except Exception as e:
+                    st.error(f"API Error: {e}")
+
+pass
