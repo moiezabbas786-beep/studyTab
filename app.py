@@ -193,6 +193,11 @@ with tab3:
         st.session_state.messages.append({"role": "user", "content": prompt})
         st.chat_message("user").markdown(prompt)
         tutor_prompt = f"You are a helpful, clear AI study assistant for students. Answer any question on any subject clearly and concisely. Student asks: {prompt}"
-        try:
+              try:
             reply = ask_ai(tutor_prompt)
             st.chat_message("assistant").markdown(reply)
+            st.session_state.messages.append({"role": "assistant", "content": reply})
+        except Exception as e:
+            st.error(f"API Error: {e}")
+
+print("OK")
