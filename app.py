@@ -42,7 +42,16 @@ def ask_ai(prompt, img=None):
             time.sleep(0.4)
     raise err
 
-SUBJECTS = ["Maths", "English", "Science", "Biology", "Chemistry", "Physics", "Computer Science", "Spanish", "French", "History", "Geography", "Business Studies"]
+SUBJECTS = sorted([
+    "Maths", "Further Maths", "Statistics",
+    "English Language", "English Literature",
+    "Combined Science", "Biology", "Chemistry", "Physics", "Computer Science", "IT / Digital Media",
+    "Spanish", "French", "German", "Arabic", "Urdu", "Mandarin Chinese", "Italian", "Polish", "Portuguese", "Japanese", "Latin", "Classical Greek",
+    "History", "Geography", "Religious Studies", "Citizenship",
+    "Business Studies", "Economics", "Accounting", "Law", "Politics", "Psychology", "Sociology", "Health & Social Care",
+    "Art & Design", "Design & Technology", "Food Preparation & Nutrition", "Drama", "Music", "Media Studies", "Film Studies", "Physical Education (PE)"
+])
+
 url_card = st.query_params.get("card", "").strip().upper()
 
 if not url_card:
@@ -56,8 +65,9 @@ if not url_card:
 row = db.execute("SELECT student_name, parent_email, subjects_json FROM card_accounts WHERE card_id = ?", (url_card,)).fetchone()
 
 if st.query_params.get("failed") == "1" and row:
-    st.error(f"❌ Focus broken! {row} left the app early.")
-    send_alert(row, f"⚠️ StudyTap Alert: {row} skipped focus", f"{row} (Card {url_card}) left their focus timer early.")
+    f_name, f_parent, _ = row
+    st.error(f"❌ Focus broken! {f_name} left the app early.")
+    send_alert(f_parent, f"⚠️ StudyTap Alert: {f_name} skipped focus", f"{f_name} (Card {url_card}) left their focus timer early.")
     st.query_params.clear()
     st.query_params["card"] = url_card
 
@@ -65,15 +75,33 @@ if not row:
     st.subheader(f"🎉 Activate Card `{url_card}`")
     name = st.text_input("Your Name:")
     p_email = st.text_input("Parent Email:")
-    chosen = st.multiselect("Your Subjects:", SUBJECTS)
-    if st.button("Link My Account 🚀", type="primary") and name.strip() and "@" in p_email and chosen:
-        db.execute("INSERT OR REPLACE INTO card_accounts VALUES (?, ?, ?, ?)", (url_card, name.strip(), p_email.strip(), json.dumps(chosen)))
-        db.commit()
-        st.rerun()
+    chosen = st.multiselect("Pick Your Subjects:", SUBJECTS)
+    extra = st.text_input("Any other subject not listed? (Optional, separate with commas):")
+    if st.button("Link My Account 🚀", type="primary") and name.strip() and "@" in p_email:
+        custom_list = [x.strip() for x in extra.split(",") if x.strip()]
+        all_chosen = list(dict.fromkeys(chosen + custom_list))
+        if all_chosen:
+            db.execute("INSERT OR REPLACE INTO card_accounts VALUES (?, ?, ?, ?)", (url_card, name.strip(), p_email.strip(), json.dumps(all_chosen)))
+            db.commit()
+            st.rerun()
     st.stop()
 
-clean_name, clean_parent, chosen_subjects = row, row, json.loads(row)
-st.success(f"🪪 Card **`{url_card}`** | Welcome back, **{clean_name}**")
+clean_name, clean_parent, subj_str = row
+chosen_subjects = json.loads(subj_str)
+st.success(f"🪪 Card **`{url_card}`** | Welcome back, **{clean_name}** ({len(chosen_subjects)} subjects)")
+
+with st.expander("⚙️ Add or Edit My Subjects"):
+    preset_defaults = [s for s in chosen_subjects if s in SUBJECTS]
+    custom_defaults = ", ".join([s for s in chosen_subjects if s not in SUBJECTS])
+    upd_chosen = st.multiselect("Select Subjects:", SUBJECTS, default=preset_defaults)
+    upd_extra = st.text_input("Custom Subjects (comma-separated):", value=custom_defaults)
+    if st.button("Save Updated Subjects ✅"):
+        extra_list = [x.strip() for x in upd_extra.split(",") if x.strip()]
+        merged = list(dict.fromkeys(upd_chosen + extra_list))
+        if merged:
+            db.execute("UPDATE card_accounts SET subjects_json = ? WHERE card_id = ?", (json.dumps(merged), url_card))
+            db.commit()
+            st.rerun()
 
 tab1, tab2, tab3, tab4 = st.tabs(["⏱️ Focus", "📸 Snap-to-Quiz", "🤖 AI Tutor", "📊 Progress"])
 
@@ -109,8 +137,14 @@ with tab2:
             with st.spinner("Scanning notes..."):
                 raw = ask_ai(f"UK {board} examiner. First line MUST be: SUBJECT: <one of {chosen_subjects}>\nThen write 5 numbered exam questions from this photo without answers.", img=img)
                 lines = raw.strip().splitlines()
-                st.session_state["det_subj"] = lines.replace("SUBJECT:", "").strip() if lines and "SUBJECT:" in lines else chosen_subjects
-                st.session_state["qs"] = "\n".join(lines[1:]) if "SUBJECT:" in lines else raw
+                first_line = lines.pop(0) if lines else ""
+                if "SUBJECT:" in first_line:
+                    st.session_state["det_subj"] = first_line.replace("SUBJECT:", "").strip()
+                    st.session_state["qs"] = "\n".join(lines)
+                else:
+                    first_subj, *_ = chosen_subjects
+                    st.session_state["det_subj"] = first_subj
+                    st.session_state["qs"] = raw
 
     if "qs" in st.session_state:
         st.info(f"🧠 Detected Subject: **{st.session_state['det_subj']}**")
@@ -120,7 +154,9 @@ with tab2:
             with st.spinner("Grading..."):
                 fb = ask_ai(f"UK {board} examiner. First line MUST be: SCORE: X/5\nGrade these answers:\nQuestions:\n{st.session_state['qs']}\nAnswers:\n{ans}")
                 st.markdown(fb)
-                sc = next((n for n in range(6) if f"{n}/5" in fb.splitlines()), 0)
+                fb_lines = fb.strip().splitlines()
+                first_fb = fb_lines.pop(0) if fb_lines else ""
+                sc = next((n for n in range(6) if f"{n}/5" in first_fb), 0)
                 db.execute("INSERT INTO quiz_results (card_id, subject, score, total) VALUES (?, ?, ?, 5)", (url_card, st.session_state["det_subj"], sc))
                 db.commit()
                 st.success(f"💾 Saved {sc}/5 to {st.session_state['det_subj']}!")
