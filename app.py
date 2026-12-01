@@ -1,7 +1,10 @@
 import io
 import time
+import sqlite3
+import urllib.parse
 import smtplib
 from email.message import EmailMessage
+import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 from google import genai
@@ -14,9 +17,41 @@ api_key = st.secrets.get("GEMINI_API_KEY", "").strip()
 alert_email = st.secrets.get("ALERT_EMAIL", "").strip()
 alert_pass = st.secrets.get("ALERT_APP_PASSWORD", "").strip()
 
+# --- DATABASE FOR STUDENT SUBJECTS & QUIZ SCORES ---
+def init_db():
+    conn = sqlite3.connect("studytap_progress.db", check_same_thread=False)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS quiz_results (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            student_name TEXT,
+            subject TEXT,
+            score INTEGER,
+            total INTEGER,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    conn.commit()
+    return conn
+
+db = init_db()
+
+def save_result(s_name, subj, score, total=5):
+    db.execute(
+        "INSERT INTO quiz_results (student_name, subject, score, total) VALUES (?, ?, ?, ?)",
+        (s_name.lower(), subj, score, total)
+    )
+    db.commit()
+
+def get_student_results(s_name):
+    return pd.read_sql_query(
+        "SELECT subject, score, total, created_at FROM quiz_results WHERE student_name = ? ORDER BY created_at DESC",
+        db,
+        params=(s_name.lower(),)
+    )
+
 def send_parent_alert(parent_to, subject_line, body_text):
-    if not (parent_to and alert_email and alert_pass):
-        return False
+    if not alert_email or not alert_pass:
+        return False, "Missing ALERT_EMAIL or ALERT_APP_PASSWORD in Streamlit Secrets."
     try:
         msg = EmailMessage()
         msg["Subject"] = subject_line
@@ -26,9 +61,9 @@ def send_parent_alert(parent_to, subject_line, body_text):
         with smtplib.SMTP_SSL("://gmail.com", 465) as smtp:
             smtp.login(alert_email, alert_pass)
             smtp.send_message(msg)
-        return True
-    except Exception:
-        return False
+        return True, "Sent"
+    except Exception as e:
+        return False, str(e)
 
 def prepare_image(uploaded_file):
     img = Image.open(uploaded_file).convert("RGB")
@@ -51,38 +86,54 @@ def ask_ai(prompt, img=None):
             time.sleep(0.5)
     raise last_error
 
-# --- MANDATORY PARENT ACCOUNTABILITY SETUP ---
-st.subheader("👨‍👩‍👦 Parent Accountability Setup (Required)")
-student_name = st.text_input("Student Full Name:", placeholder="e.g. Alex Smith")
-parent_email = st.text_input("Parent / Guardian Email:", placeholder="parent@example.com")
-
-# Block access to the app until both fields are properly filled in
-if not student_name.strip() or "@" not in parent_email or "." not in parent_email:
-    st.warning("🔒 Please enter your **Name** and a valid **Parent Email** above to unlock StudyTap AI.")
-    st.stop()
-
-st.success(f"✅ Active for **{student_name.strip()}** — Alerts linked to `{parent_email.strip()}`")
-
+# --- HANDLE FOCUS FAILURE ALERT BEFORE LOCK GATE ---
 if st.query_params.get("failed") == "1":
-    st.error("❌ Focus session broken! You left the app early.")
-    if "sent_fail_alert" not in st.session_state:
-        sent = send_parent_alert(
-            parent_email.strip(),
-            f"⚠️ StudyTap Alert: {student_name.strip()} skipped their focus session",
-            f"Hi,\n\n{student_name.strip()} started a Strict Focus revision session on StudyTap AI but left the app early before finishing.\n\n- StudyTap AI Revision Coach"
+    f_name = st.query_params.get("name", "Student")
+    f_parent = st.query_params.get("parent", "")
+    st.error(f"❌ Focus session broken! {f_name} left the app early.")
+    if f_parent and "sent_fail_alert" not in st.session_state:
+        ok, info = send_parent_alert(
+            f_parent,
+            f"⚠️ StudyTap Alert: {f_name} skipped their focus session",
+            f"Hi,\n\n{f_name} started a Strict Focus revision session on StudyTap AI but left the app early before finishing.\n\n- StudyTap AI Revision Coach"
         )
-        if sent:
-            st.warning(f"📩 Accountability email sent to {parent_email.strip()}!")
+        if ok:
+            st.warning(f"📩 Accountability email sent to {f_parent}!")
             st.session_state["sent_fail_alert"] = True
+        else:
+            st.error(f"Email failed: {info}")
     st.query_params.clear()
 
-tab1, tab2, tab3 = st.tabs(["⏱️ Focus Timer", "📸 Snap-to-Quiz", "🤖 AI Exam Tutor"])
+# --- MANDATORY ONBOARDING: NAME, PARENT EMAIL & SUBJECTS ---
+st.subheader("👨‍👩‍👦 Student & Parent Setup (Required)")
+ALL_SUBJECTS = [
+    "Maths", "English", "Science", "Biology", "Chemistry", "Physics",
+    "Computer Science", "Spanish", "French", "German", "History",
+    "Geography", "Business Studies", "Religious Studies", "Art & Design"
+]
 
+student_name = st.text_input("Student Full Name:", placeholder="e.g. Alex Smith")
+parent_email = st.text_input("Parent / Guardian Email:", placeholder="parent@example.com")
+chosen_subjects = st.multiselect("Which subjects are you studying?", ALL_SUBJECTS)
+
+if not student_name.strip() or "@" not in parent_email or "." not in parent_email or not chosen_subjects:
+    st.warning("🔒 Please enter your **Name**, a valid **Parent Email**, and pick **at least 1 subject** to unlock StudyTap AI.")
+    st.stop()
+
+clean_name = student_name.strip()
+clean_parent = parent_email.strip()
+st.success(f"✅ Active for **{clean_name}** ({len(chosen_subjects)} subjects tracked) — Alerts linked to `{clean_parent}`")
+
+tab1, tab2, tab3, tab4 = st.tabs(["⏱️ Focus Timer", "📸 Snap-to-Quiz", "🤖 AI Tutor", "📊 My Progress"])
+
+# --- TAB 1: STRICT FOCUS TIMER ---
 with tab1:
     st.subheader("Phone-Free Strict Focus Mode")
     st.write("Start your timer and keep this screen open. **If you switch apps early, your session resets and notifies your parent!**")
     options = (1, 25, 45)
     mins = st.radio("Choose session length:", options, horizontal=True, format_func=lambda x: f"{x} mins")
+    encoded_name = urllib.parse.quote(clean_name)
+    encoded_parent = urllib.parse.quote(clean_parent)
     timer_html = f"""
     <div id="box" style="font-family: sans-serif; text-align: center; padding: 24px; border-radius: 16px; background: #161b22; color: white; border: 2px solid #30363d;">
         <div id="status" style="font-size: 16px; color: #8b949e; margin-bottom: 8px;">Ready to lock in</div>
@@ -132,72 +183,39 @@ with tab1:
             if (document.hidden && running) {{
                 clearInterval(interval);
                 running = false;
-                window.parent.location.search = "?failed=1";
+                window.parent.location.search = "?failed=1&name={encoded_name}&parent={encoded_parent}";
             }}
         }});
     </script>
     """
     components.html(timer_html, height=260)
 
+# --- TAB 2: AUTO-DETECT SUBJECT + QUIZ + STORE SCORE ---
 with tab2:
-    st.subheader("Turn Your Notes Into an Exam Quiz")
+    st.subheader("Snap Your Notes (AI Auto-Detects Your Subject)")
     board = st.selectbox("Select your UK Exam Board:", ["AQA", "Edexcel", "OCR", "WJEC"], key="quiz_board")
     photo = st.file_uploader("📸 Tap to Take Photo (with Zoom) or Upload Notes", type=["jpg", "png", "jpeg"])
 
     if photo:
         img = prepare_image(photo)
         st.image(img, caption="Notes Captured", use_container_width=True)
-        if st.button("Generate 5 Exam Questions 🚀", type="primary"):
-            with st.spinner(f"Creating {board}-style questions..."):
+        if st.button("Scan Notes & Generate 5 Questions 🚀", type="primary"):
+            with st.spinner("AI is detecting your subject and writing exam questions..."):
                 try:
-                    prompt = f"You are a strict UK {board} GCSE/A-Level examiner. Look at this photo of a student's textbook or revision notes. Write 5 numbered active-recall exam questions based ONLY on this photo using official {board} command words. Do NOT include the answers yet so the student can try answering them first!"
-                    st.session_state["quiz_questions"] = ask_ai(prompt, img=img)
-                except Exception as e:
-                    st.error(f"API Error: {e}")
+                    subj_list_str = ", ".join(chosen_subjects)
+                    prompt = f"""
+                    You are a strict UK {board} GCSE/A-Level examiner. Look at this photo of a student's notes or textbook.
+                    First, automatically identify which subject these notes belong to, matching one of the student's subjects if possible: [{subj_list_str}].
+                    On the VERY FIRST LINE of your reply, write strictly: DETECTED_SUBJECT: <Subject Name>
+                    Then leave a blank line and write 5 numbered active-recall exam questions based ONLY on this photo using official {board} command words. Do NOT include the answers yet!
+                    """
+                    raw_text = ask_ai(prompt, img=img)
+                    lines = raw_text.strip().splitlines()
+                    detected = "General"
+                    if lines and lines.startswith("DETECTED_SUBJECT:"):
+                        detected = lines.replace("DETECTED_SUBJECT:", "").strip()
+                        questions_only = "\n".join(lines[1:]).strip()
+                    else:
+                        questions_only = raw_text
 
-    if "quiz_questions" in st.session_state:
-        st.markdown("### 📝 Your Exam Questions")
-        st.markdown(st.session_state["quiz_questions"])
-        user_answers = st.text_area("Type your answers below (e.g., 1. ... 2. ...) and let the AI Examiner grade you:")
-        if st.button("Mark My Answers ✅"):
-            if user_answers.strip():
-                with st.spinner("AI Examiner is grading your work..."):
-                    try:
-                        grade_prompt = f"You are a UK {board} examiner. Here were the 5 questions:\n{st.session_state['quiz_questions']}\n\nHere are the student's answers:\n{user_answers}\n\nStart your response on the VERY FIRST LINE with: SCORE: X/5\nThen grade each answer (Correct / Partially Correct / Incorrect) and show the official {board} mark-scheme answer."
-                        feedback = ask_ai(grade_prompt)
-                        st.markdown("### 🏆 Examiner Feedback")
-                        st.markdown(feedback)
-                        lines = feedback.splitlines()
-                        first_line = lines[0] if lines else ""
-                        if any(low in first_line for low in ["0/5", "1/5", "2/5"]):
-                            sent = send_parent_alert(
-                                parent_email.strip(),
-                                f"📚 StudyTap Progress Update: {student_name.strip()} needs extra revision help",
-                                f"Hi,\n\n{student_name.strip()} just completed a {board} practice quiz on StudyTap AI and scored {first_line}.\n\nFeedback summary:\n{feedback}\n\n- StudyTap AI Revision Coach"
-                            )
-                            if sent:
-                                st.warning(f"📩 Low-score support summary sent to {parent_email.strip()}!")
-                    except Exception as e:
-                        st.error(f"API Error: {e}")
-
-with tab3:
-    st.subheader("🤖 Ask StudyTap AI Anything")
-    if "messages" not in st.session_state:
-        st.session_state.messages = []
-
-    for msg in st.session_state.messages:
-        with st.chat_message(msg["role"]):
-            st.markdown(msg["content"])
-
-    if prompt := st.chat_input("Ask any question on any subject..."):
-        st.session_state.messages.append({"role": "user", "content": prompt})
-        st.chat_message("user").markdown(prompt)
-        tutor_prompt = f"You are a helpful, clear AI study assistant for students. Answer any question on any subject clearly and concisely. Student asks: {prompt}"
-        try:
-            reply = ask_ai(tutor_prompt)
-            st.chat_message("assistant").markdown(reply)
-            st.session_state.messages.append({"role": "assistant", "content": reply})
-        except Exception as e:
-            st.error(f"API Error: {e}")
-
-print("OK")
+                    st.session_state["detected_subject"] = detected
