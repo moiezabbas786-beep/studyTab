@@ -104,26 +104,49 @@ with st.expander("⚙️ Add or Edit My Subjects"):
             st.rerun()
 
 tab1, tab2, tab3, tab4 = st.tabs(["⏱️ Focus", "📸 Snap-to-Quiz", "🤖 AI Tutor", "📊 Progress"])
-
 with tab1:
     mins = st.radio("Focus block:", (1, 25, 45), horizontal=True, format_func=lambda x: f"{x} mins")
     components.html(f"""
-    <div style="font-family:sans-serif;text-align:center;padding:20px;border-radius:12px;background:#161b22;color:white;">
+    <div id="box" style="font-family:sans-serif;text-align:center;padding:20px;border-radius:12px;background:#161b22;color:white;border:2px solid #30363d;">
         <div id="st" style="color:#8b949e;">Ready</div>
         <div id="clk" style="font-size:56px;font-weight:bold;margin:10px 0;">{mins:02d}:00</div>
         <button id="btn" onclick="go()" style="background:#ff4b4b;color:white;border:none;padding:12px 24px;font-size:16px;border-radius:8px;cursor:pointer;">Start ▶️</button>
     </div>
     <script>
-        let rem={mins}*60, run=false;
+        let rem={mins}*60, run=false, timerInt=null;
+        function failSession(){{
+            if(!run) return;
+            run=false;
+            clearInterval(timerInt);
+            document.getElementById("box").style.borderColor="#da3633";
+            document.getElementById("st").innerText="❌ FOCUS BROKEN! Notifying parent...";
+            document.getElementById("st").style.color="#f85149";
+            document.getElementById("btn").style.display="inline-block";
+            document.getElementById("btn").innerText="Restart ▶️";
+            const failUrl = window.location.origin + "/?card={url_card}&failed=1";
+            try {{ window.open(failUrl, "_top"); }} catch(e) {{ window.top.location.href = failUrl; }}
+        }}
         function go(){{
-            if(run)return; run=true; document.getElementById("btn").style.display="none";
+            if(run)return; run=true; rem={mins}*60;
+            document.getElementById("btn").style.display="none";
+            document.getElementById("box").style.borderColor="#1f6feb";
             document.getElementById("st").innerText="🔒 STRICT MODE — Do not leave!";
-            setInterval(()=>{{ rem--; let m=Math.floor(rem/60),s=rem%60;
+            document.getElementById("st").style.color="#58a6ff";
+            timerInt=setInterval(()=>{{
+                rem--;
+                let m=Math.floor(rem/60), s=rem%60;
                 document.getElementById("clk").innerText=String(m).padStart(2,'0')+":"+String(s).padStart(2,'0');
-                if(rem<=0){{ run=false; document.getElementById("st").innerText="🎉 DONE!"; }}
+                if(rem<=0){{
+                    clearInterval(timerInt);
+                    run=false;
+                    document.getElementById("box").style.borderColor="#2ea043";
+                    document.getElementById("st").innerText="🎉 DONE!";
+                    document.getElementById("st").style.color="#3fb950";
+                }}
             }},1000);
         }}
-        document.addEventListener("visibilitychange",()=>{{ if(document.hidden&&run) window.parent.location.search="?card={url_card}&failed=1"; }});
+        document.addEventListener("visibilitychange",()=>{{ if(document.hidden) failSession(); }});
+        window.addEventListener("pagehide", failSession);
     </script>""", height=220)
 
 with tab2:
