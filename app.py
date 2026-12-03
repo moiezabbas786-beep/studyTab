@@ -103,7 +103,7 @@ with st.expander("⚙️ Add or Edit My Subjects"):
             db.commit()
             st.rerun()
 
-tab1, tab2, tab3, tab4 = st.tabs(["⏱️ Focus", "📸 Snap-to-Quiz", "🤖 AI Tutor", "📊 Progress"])
+tab1, tab2, tab3, tab4, tab5 = st.tabs(["⏱️ Focus", "📸 Snap-to-Quiz", "🤖 AI Tutor", "📊 Progress", "📅 Exams"])
 with tab1:
     mins = st.radio("Focus block:", (1, 25, 45), horizontal=True, format_func=lambda x: f"{x} mins")
     components.html(f"""
@@ -207,3 +207,16 @@ with tab4:
     sdf = pd.DataFrame(rows)
     st.dataframe(sdf, use_container_width=True, hide_index=True)
     st.bar_chart(sdf.set_index("Subject")[["Average %"]])
+with tab5:
+    st.subheader("📅 Exam Countdown")
+    db.execute("CREATE TABLE IF NOT EXISTS exams (id INTEGER PRIMARY KEY AUTOINCREMENT, card_id TEXT, subject TEXT, exam_date TEXT)")
+    ex_sub = st.selectbox("Subject:", chosen_subjects, key="ex_s")
+    ex_dt = st.date_input("Exam Date:")
+    if st.button("Add Exam Date ➕"):
+        db.execute("INSERT INTO exams (card_id, subject, exam_date) VALUES (?, ?, ?)", (url_card, ex_sub, str(ex_dt)))
+        db.commit()
+        st.rerun()
+    ex_df = pd.read_sql_query("SELECT subject, exam_date FROM exams WHERE card_id = ? ORDER BY exam_date ASC", db, params=(url_card,))
+    if not ex_df.empty:
+        ex_df["Days Left"] = (pd.to_datetime(ex_df["exam_date"]) - pd.Timestamp.today().normalize()).dt.days
+        st.dataframe(ex_df, use_container_width=True, hide_index=True)
